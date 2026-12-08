@@ -4,12 +4,13 @@ from pathlib import Path
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
-# Load .env file from project root or backend
-env_path = Path(__file__).resolve().parent.parent.parent / '.env'
-if env_path.exists():
-    load_dotenv(dotenv_path=env_path)
-else:
-    load_dotenv()
+# Load .env strictly from project root or backend directory (never walk up parent OS directories)
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+for _candidate_env in (_PROJECT_ROOT / '.env', _BACKEND_DIR / '.env'):
+    if _candidate_env.exists():
+        load_dotenv(dotenv_path=_candidate_env)
+        break
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
