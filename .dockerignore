@@ -1,0 +1,25 @@
+# Secrets & local runtime files
+.env
+.env.local
+.env.*.local
+backend/securedoc.db
+backend/uploads/*.enc
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+venv/
+.venv/
+
+# Frontend build artifacts & deps
+frontend/node_modules/
+frontend/dist/
+.vercel/
+
+# Git & OS
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
