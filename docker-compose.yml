@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  # Python Flask REST API Backend (connected to Supabase.com Postgres & Storage)
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: securedoc_backend
+    restart: always
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-}
+      - SUPABASE_DB_HOST=${SUPABASE_DB_HOST:-}
+      - SUPABASE_DB_PORT=${SUPABASE_DB_PORT:-6543}
+      - SUPABASE_DB_USER=${SUPABASE_DB_USER:-}
+      - SUPABASE_DB_PASSWORD=${SUPABASE_DB_PASSWORD:-}
+      - SUPABASE_DB_NAME=${SUPABASE_DB_NAME:-postgres}
+      - SUPABASE_DB_SSLMODE=${SUPABASE_DB_SSLMODE:-require}
+      - STORAGE_BACKEND=${STORAGE_BACKEND:-supabase}
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_SECRET_KEY=${SUPABASE_SECRET_KEY:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SUPABASE_STORAGE_BUCKET=${SUPABASE_STORAGE_BUCKET:-securedoc-citizen-vault}
+      - SECRET_KEY=${SECRET_KEY:-securedoc-super-secret-jwt-key-2026-production-ready}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-U2VjdXJlRG9jUGxhdGZvcm1BRVMyNTZHQ01TZWNyZXQ=}
+      - HOST=0.0.0.0
+      - PORT=5000
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./backend/uploads:/app/backend/uploads
+
+  # Frontend Application
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: securedoc_frontend
+    restart: always
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend

@@ -1,0 +1,2339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SecureDoc – Digital Document Verification Portal</title>
+  <meta name="description" content="Cloud-Based Digital Document Verification and Secure Citizen Service Platform">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220%22%20width=%2232%22%20height=%2232%22><rect%20width=%2232%22%20height=%2232%22%20rx=%226%22%20fill=%22%230f2b48%22/><path%20d=%22M9%207h14a2%202%200%200%201%202%202v14a2%202%200%200%201-2%202H9a2%202%200%200%201-2-2V9a2%202%200%200%201%202-2z%22%20stroke=%22%2338bdf8%22%20stroke-width=%222%22%20fill=%22none%22/><path%20d=%22m11%2016%203%203%207-7%22%20stroke=%22%2338bdf8%22%20stroke-width=%222%22%20fill=%22none%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22/></svg>">
+  
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            gov: {
+              50: '#f0f7ff',
+              100: '#e0effe',
+              200: '#bae0fd',
+              500: '#0284c7',
+              600: '#0369a1',
+              700: '#0c4a6e',
+              800: '#0f2b48',
+              900: '#081a2e',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- React 18 & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- Babel Standalone for JSX compilation in browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Chart.js for Admin Analytics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(10px);
+    }
+    .badge-pulse {
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+  <div id="root" class="flex flex-col min-h-screen"></div>
+
+  <!-- Application Script -->
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // API Base URL config (supports Vercel VITE_API_BASE_URL injection or local same-origin)
+    const _metaApiUrl = document.querySelector('meta[name="securedoc-api-url"]')?.getAttribute('content') || '';
+    const _rawApiOrigin = (window.__SECUREDOC_API_URL__ || _metaApiUrl || '').trim().replace(/\/+$/, '').replace(/\/api$/, '');
+    const API_BASE = (_rawApiOrigin || window.location.origin) + '/api';
+
+    // Helper fetch with Authorization header
+    async function apiRequest(endpoint, method = 'GET', body = null, isFormData = false) {
+      const token = localStorage.getItem('securedoc_token');
+      const headers = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      if (!isFormData) {
+        headers['Content-Type'] = 'application/json';
+      }
+
+      const options = { method, headers };
+      if (body) {
+        options.body = isFormData ? body : JSON.stringify(body);
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}${endpoint}`, options);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
+        return data;
+      } catch (err) {
+        throw err;
+      }
+    }
+
+    // Lucide Icon Helper
+    function Icon({ name, size = 18, className = "" }) {
+      const containerRef = useRef(null);
+      useEffect(() => {
+        if (window.lucide && containerRef.current) {
+          containerRef.current.innerHTML = `<i data-lucide="${name}"></i>`;
+          window.lucide.createIcons({
+            attrs: {
+              width: size,
+              height: size,
+              class: className
+            },
+            nameAttr: 'data-lucide'
+          });
+        }
+      }, [name, size, className]);
+
+      return <span ref={containerRef} className="inline-flex items-center justify-center"></span>;
+    }
+
+    // =========================================================================
+    // MAIN APP COMPONENT
+    // =========================================================================
+    function App() {
+      const [currentUser, setCurrentUser] = useState(null);
+      const [currentPage, setCurrentPage] = useState('landing'); // 'landing', 'login', 'register', 'dashboard'
+      const [loginRoleTab, setLoginRoleTab] = useState('citizen'); // 'citizen' or 'admin'
+      const [notifications, setNotifications] = useState([]);
+      const [unreadNotifsCount, setUnreadNotifsCount] = useState(0);
+      const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+      const [alertMsg, setAlertMsg] = useState(null); // { type: 'success' | 'danger', text: '' }
+
+      // Check session on mount
+      useEffect(() => {
+        const token = localStorage.getItem('securedoc_token');
+        const userStr = localStorage.getItem('securedoc_user');
+        if (token && userStr) {
+          try {
+            const user = JSON.parse(userStr);
+            setCurrentUser(user);
+            setCurrentPage('dashboard');
+            loadNotifications();
+          } catch (e) {
+            localStorage.removeItem('securedoc_token');
+            localStorage.removeItem('securedoc_user');
+          }
+        }
+      }, []);
+
+      const showAlert = (text, type = 'success') => {
+        setAlertMsg({ text, type });
+        setTimeout(() => setAlertMsg(null), 5000);
+      };
+
+      const loadNotifications = async () => {
+        try {
+          const res = await apiRequest('/notifications');
+          if (res.success) {
+            setNotifications(res.data.notifications || []);
+            setUnreadNotifsCount(res.data.unread_count || 0);
+          }
+        } catch (e) {}
+      };
+
+      const handleLoginSuccess = (userData, token) => {
+        localStorage.setItem('securedoc_token', token);
+        localStorage.setItem('securedoc_user', JSON.stringify(userData));
+        setCurrentUser(userData);
+        setCurrentPage('dashboard');
+        loadNotifications();
+        showAlert(`Welcome back, ${userData.name}! Successfully signed in as ${userData.role.toUpperCase()}.`);
+      };
+
+      const handleLogout = async () => {
+        try {
+          await apiRequest('/auth/logout', 'POST');
+        } catch (e) {}
+        localStorage.removeItem('securedoc_token');
+        localStorage.removeItem('securedoc_user');
+        setCurrentUser(null);
+        setCurrentPage('landing');
+        showAlert("You have been securely signed out.", "success");
+      };
+
+      return (
+        <div className="flex flex-col min-h-screen">
+          {/* Top Banner Alert */}
+          {alertMsg && (
+            <div className={`fixed top-4 right-4 z-50 px-5 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-medium transition-all transform animate-bounce ${
+              alertMsg.type === 'success' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+            }`}>
+              <Icon name={alertMsg.type === 'success' ? 'check-circle' : 'alert-triangle'} size={20} />
+              <span>{alertMsg.text}</span>
+              <button onClick={() => setAlertMsg(null)} className="ml-2 hover:opacity-80">×</button>
+            </div>
+          )}
+
+          {/* Navigation Bar */}
+          <header className="bg-[#0f2b48] text-white shadow-lg sticky top-0 z-40 border-b border-sky-900/50">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+              {/* Logo & Portal Identity */}
+              <div 
+                className="flex items-center gap-3 cursor-pointer group"
+                onClick={() => setCurrentPage(currentUser ? 'dashboard' : 'landing')}
+              >
+                <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-sky-600 to-blue-500 p-0.5 shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <div className="w-full h-full bg-[#0f2b48] rounded-[10px] flex items-center justify-center text-sky-400">
+                    <Icon name="shield-check" size={26} className="text-sky-400" />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-xl tracking-tight text-white">SecureDoc</span>
+                    <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider bg-sky-500/20 text-sky-300 rounded border border-sky-500/30">Gov Platform</span>
+                  </div>
+                  <p className="text-xs text-slate-300 font-medium">Digital Document Verification Portal</p>
+                </div>
+              </div>
+
+              {/* Navigation Links */}
+              <nav className="hidden md:flex items-center gap-8 text-sm font-medium">
+                {!currentUser && (
+                  <>
+                    <button onClick={() => setCurrentPage('landing')} className={`hover:text-sky-300 transition-colors ${currentPage === 'landing' ? 'text-sky-400' : 'text-slate-200'}`}>Home</button>
+                    <a href="#about" onClick={() => setCurrentPage('landing')} className="text-slate-200 hover:text-sky-300 transition-colors">About</a>
+                    <a href="#services" onClick={() => setCurrentPage('landing')} className="text-slate-200 hover:text-sky-300 transition-colors">Services</a>
+                    <a href="#how-it-works" onClick={() => setCurrentPage('landing')} className="text-slate-200 hover:text-sky-300 transition-colors">How It Works</a>
+                  </>
+                )}
+                {currentUser && (
+                  <button onClick={() => setCurrentPage('dashboard')} className="flex items-center gap-2 text-sky-300 font-semibold">
+                    <Icon name="layout-dashboard" size={18} />
+                    <span>{currentUser.role === 'admin' ? 'Admin Console' : 'Citizen Dashboard'}</span>
+                  </button>
+                )}
+              </nav>
+
+              {/* Action Buttons & Profile */}
+              <div className="flex items-center gap-4">
+                {!currentUser ? (
+                  <>
+                    <button 
+                      onClick={() => { setLoginRoleTab('citizen'); setCurrentPage('login'); }}
+                      className="px-4 py-2 text-sm font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 rounded-lg transition-all"
+                    >
+                      Sign In
+                    </button>
+                    <button 
+                      onClick={() => setCurrentPage('register')}
+                      className="px-5 py-2 text-sm font-semibold bg-sky-500 hover:bg-sky-400 text-white rounded-lg shadow-md hover:shadow-sky-500/20 transition-all flex items-center gap-2"
+                    >
+                      <Icon name="user-plus" size={16} />
+                      <span>Register Citizen</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    {/* Notification Dropdown */}
+                    <div className="relative">
+                      <button 
+                        onClick={() => { setShowNotifDropdown(!showNotifDropdown); loadNotifications(); }}
+                        className="relative p-2 text-slate-200 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
+                        title="Notifications"
+                      >
+                        <Icon name="bell" size={20} />
+                        {unreadNotifsCount > 0 && (
+                          <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border-2 border-[#0f2b48]">
+                            {unreadNotifsCount}
+                          </span>
+                        )}
+                      </button>
+
+                      {showNotifDropdown && (
+                        <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-200 p-4 z-50">
+                          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                            <h4 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+                              <Icon name="bell" size={16} className="text-sky-600" />
+                              <span>Notifications</span>
+                            </h4>
+                            <button 
+                              onClick={async () => {
+                                await apiRequest('/notifications/read-all', 'PUT');
+                                loadNotifications();
+                              }}
+                              className="text-xs text-sky-600 hover:underline"
+                            >
+                              Mark all as read
+                            </button>
+                          </div>
+                          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 custom-scroll mt-2">
+                            {notifications.length === 0 ? (
+                              <p className="py-6 text-center text-xs text-slate-400">No notifications yet.</p>
+                            ) : (
+                              notifications.map((n) => (
+                                <div key={n.id} className={`py-2.5 px-2 rounded-lg text-xs ${n.is_read ? 'opacity-70' : 'bg-sky-50/60 font-medium'}`}>
+                                  <div className="flex items-start justify-between gap-2">
+                                    <span className="font-semibold text-slate-800">{n.title}</span>
+                                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                      {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                  </div>
+                                  <p className="text-slate-600 mt-1 leading-relaxed">{n.message}</p>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* User Profile Pill */}
+                    <div className="flex items-center gap-3 bg-slate-800/80 py-1.5 px-3 rounded-xl border border-slate-700/60">
+                      <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-300 font-bold flex items-center justify-center text-sm border border-sky-400/30">
+                        {currentUser.name.charAt(0)}
+                      </div>
+                      <div className="hidden sm:block text-left">
+                        <div className="text-xs font-semibold text-white leading-tight">{currentUser.name}</div>
+                        <div className="text-[10px] text-sky-300 uppercase tracking-wider font-semibold">{currentUser.role}</div>
+                      </div>
+                      <button 
+                        onClick={handleLogout}
+                        className="ml-2 p-1.5 text-slate-300 hover:text-rose-400 hover:bg-slate-700/50 rounded-lg transition-colors"
+                        title="Sign Out"
+                      >
+                        <Icon name="log-out" size={17} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* Body Content Router */}
+          <main className="flex-1">
+            {currentPage === 'landing' && <LandingPage onNavigate={setCurrentPage} setRoleTab={setLoginRoleTab} />}
+            {currentPage === 'login' && <LoginPage onLoginSuccess={handleLoginSuccess} onNavigate={setCurrentPage} initialRole={loginRoleTab} />}
+            {currentPage === 'register' && <RegisterPage onRegisterSuccess={handleLoginSuccess} onNavigate={setCurrentPage} />}
+            {currentPage === 'dashboard' && currentUser && (
+              currentUser.role === 'admin' ? (
+                <AdminDashboard user={currentUser} showAlert={showAlert} />
+              ) : (
+                <CitizenDashboard user={currentUser} showAlert={showAlert} />
+              )
+            )}
+          </main>
+
+          {/* Footer */}
+          <footer className="bg-slate-900 text-slate-400 border-t border-slate-800 text-xs py-10 mt-auto">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8">
+              <div className="md:col-span-2">
+                <div className="flex items-center gap-2 text-white font-bold text-base mb-2">
+                  <Icon name="shield-check" size={20} className="text-sky-400" />
+                  <span>SecureDoc – Digital Document Verification Portal</span>
+                </div>
+                <p className="text-slate-400 text-xs leading-relaxed max-w-md">
+                  Cloud-Based Digital Document Verification and Secure Citizen Service Platform.
+                  Engineered with AES-256-GCM authenticated encryption, SHA-256 integrity checks,
+                  Role-Based Access Control (RBAC), and full compliance audit logging.
+                </p>
+                <div className="flex gap-4 mt-4 text-[11px] text-slate-400">
+                  <span className="flex items-center gap-1.5 text-emerald-400">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    AES-256-GCM Encrypted
+                  </span>
+                  <span className="flex items-center gap-1.5 text-sky-400">
+                    <span className="w-2 h-2 rounded-full bg-sky-400"></span>
+                    IAM Controlled Access
+                  </span>
+                </div>
+              </div>
+              <div>
+                <h5 className="font-semibold text-slate-200 uppercase tracking-wider text-xs mb-3">Citizen Services</h5>
+                <ul className="space-y-2">
+                  <li><a href="#" className="hover:text-white transition-colors">Identity Proof Verification</a></li>
+                  <li><a href="#" className="hover:text-white transition-colors">Address Proof Validation</a></li>
+                  <li><a href="#" className="hover:text-white transition-colors">Certificate Digital Vault</a></li>
+                  <li><a href="#" className="hover:text-white transition-colors">Controlled Access Requests</a></li>
+                </ul>
+              </div>
+              <div>
+                <h5 className="font-semibold text-slate-200 uppercase tracking-wider text-xs mb-3">Academic Project</h5>
+                <p className="text-slate-400 text-[11px] leading-relaxed mb-3">
+                  Developed for academic demonstration of Cloud-Based Digital Document Verification workflows and secure citizen services.
+                </p>
+                <p className="text-slate-400 text-[11px]">Database: Supabase PostgreSQL / SQLite</p>
+                <p className="text-slate-400 text-[11px]">Backend: Python REST API</p>
+              </div>
+            </div>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 mt-8 border-t border-slate-800 text-center text-slate-400 text-[11px]">
+              © 2026 SecureDoc Portal. All rights reserved. Academic Project Demonstration.
+            </div>
+          </footer>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // LANDING PAGE
+    // =========================================================================
+    function LandingPage({ onNavigate, setRoleTab }) {
+      return (
+        <div className="space-y-20 pb-20">
+          {/* Hero Section */}
+          <section className="relative overflow-hidden bg-gradient-to-b from-[#0f2b48] via-[#12365c] to-slate-900 text-white pt-16 pb-24 px-4 sm:px-6 lg:px-8">
+            <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#38bdf8_1px,transparent_1px)] [background-size:24px_24px]"></div>
+            <div className="max-w-7xl mx-auto relative z-10 text-center">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-500/10 border border-sky-400/20 text-sky-300 text-xs font-semibold mb-8 backdrop-blur-sm">
+                <Icon name="lock" size={14} />
+                <span>Next-Generation Citizen Document Infrastructure</span>
+              </div>
+              <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight max-w-4xl mx-auto leading-tight sm:leading-none">
+                Your Documents. <span className="text-sky-400">Verified.</span> <br />
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-teal-300 to-blue-300">Secured. Accessible.</span>
+              </h1>
+              <p className="mt-6 text-lg sm:text-xl text-slate-300 max-w-2xl mx-auto font-normal leading-relaxed">
+                A secure digital platform for uploading, verifying and managing important citizen documents with authenticated encryption and real-time administrator auditing.
+              </p>
+              
+              <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+                <button 
+                  onClick={() => onNavigate('register')}
+                  className="px-8 py-3.5 text-base font-bold bg-sky-500 hover:bg-sky-400 text-white rounded-xl shadow-xl hover:shadow-sky-500/30 transition-all flex items-center gap-2 transform hover:-translate-y-0.5"
+                >
+                  <Icon name="arrow-right-circle" size={20} />
+                  <span>Get Started Now</span>
+                </button>
+                <button 
+                  onClick={() => { setRoleTab('admin'); onNavigate('login'); }}
+                  className="px-8 py-3.5 text-base font-bold bg-slate-800/90 hover:bg-slate-700/90 text-slate-200 hover:text-white rounded-xl border border-slate-700 transition-all flex items-center gap-2"
+                >
+                  <Icon name="shield" size={18} />
+                  <span>Administrator Portal</span>
+                </button>
+              </div>
+
+              {/* Demo Credentials Quick Note */}
+              <div className="mt-12 max-w-xl mx-auto bg-slate-800/60 backdrop-blur-md border border-slate-700/60 rounded-xl p-4 text-xs text-slate-300 flex items-center justify-around gap-4 text-left">
+                <div>
+                  <span className="text-sky-400 font-bold block mb-0.5">Demo Citizen Account:</span>
+                  <code className="text-slate-200">citizen@example.com</code> / <code className="text-slate-200">Citizen@123456</code>
+                </div>
+                <div className="border-l border-slate-700 pl-4">
+                  <span className="text-sky-400 font-bold block mb-0.5">Demo Admin Account:</span>
+                  <code className="text-slate-200">admin@securedoc.gov</code> / <code className="text-slate-200">Admin@123456</code>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Quick Metrics Bar */}
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-14 relative z-20">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { title: "Encryption Standard", value: "AES-256-GCM", icon: "key", desc: "Authenticated at-rest" },
+                { title: "Verification Queue", value: "Real-Time", icon: "clock", desc: "Duration tracking" },
+                { title: "Access Control", value: "Granular IAM", icon: "user-check", desc: "Role-based privileges" },
+                { title: "Audit Trail", value: "100% Logged", icon: "file-text", desc: "Security compliance" }
+              ].map((item, idx) => (
+                <div key={idx} className="bg-white rounded-2xl p-6 shadow-xl border border-slate-200/80 flex items-start gap-4 hover:shadow-2xl transition-all">
+                  <div className="p-3 bg-sky-50 text-sky-600 rounded-xl">
+                    <Icon name={item.icon} size={24} />
+                  </div>
+                  <div>
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{item.title}</span>
+                    <h4 className="text-lg font-extrabold text-slate-900 mt-0.5">{item.value}</h4>
+                    <p className="text-xs text-slate-400 mt-0.5">{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Services Section */}
+          <section id="services" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+            <div className="text-center max-w-3xl mx-auto mb-14">
+              <span className="text-xs uppercase tracking-widest font-bold text-sky-600 bg-sky-50 px-3 py-1 rounded-full border border-sky-100">Core Capabilities</span>
+              <h2 className="text-3xl font-extrabold text-slate-900 mt-3">Comprehensive Digital Citizen Services</h2>
+              <p className="text-sm text-slate-600 mt-2">Engineered to eliminate paper bureaucracy with state-of-the-art cryptographic verification workflows.</p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+              {[
+                {
+                  title: "Digital Document Vault",
+                  desc: "Citizens upload identity cards, certificates, and address proofs with instant MIME validation, magic-byte inspection, and AES-256-GCM encryption.",
+                  icon: "folder-lock",
+                  badge: "Encrypted Storage"
+                },
+                {
+                  title: "Administrator Verification Workflow",
+                  desc: "Dedicated administrative inspection queue to review documents, verify authenticity, calculate verification duration, or reject with detailed feedback.",
+                  icon: "check-check",
+                  badge: "Full Governance"
+                },
+                {
+                  title: "Controlled IAM Access Requests",
+                  desc: "Submit and manage document sharing requests with purpose justifications. Administrators approve or revoke access permissions on demand.",
+                  icon: "shield-alert",
+                  badge: "Identity & Access"
+                }
+              ].map((srv, idx) => (
+                <div key={idx} className="bg-white rounded-2xl p-8 border border-slate-200/90 shadow-sm hover:shadow-xl hover:border-sky-300 transition-all flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-6">
+                      <div className="w-14 h-14 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center">
+                        <Icon name={srv.icon} size={28} />
+                      </div>
+                      <span className="px-3 py-1 text-[11px] font-semibold text-sky-700 bg-sky-50 rounded-full border border-sky-200">{srv.badge}</span>
+                    </div>
+                    <h3 className="text-xl font-bold text-slate-900 mb-3">{srv.title}</h3>
+                    <p className="text-sm text-slate-600 leading-relaxed">{srv.desc}</p>
+                  </div>
+                  <div className="mt-6 pt-4 border-t border-slate-100 flex items-center gap-2 text-xs font-semibold text-sky-600">
+                    <span>Verified Workflow</span>
+                    <Icon name="arrow-right" size={14} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* How It Works Section */}
+          <section id="how-it-works" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 bg-slate-100/70 rounded-3xl p-8 border border-slate-200">
+            <div className="text-center max-w-2xl mx-auto mb-12">
+              <span className="text-xs uppercase tracking-widest font-bold text-sky-600">Step-by-Step Architecture</span>
+              <h2 className="text-3xl font-extrabold text-slate-900 mt-2">How Document Verification Operates</h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative">
+              {[
+                { step: "01", title: "Citizen Upload", desc: "Citizen uploads document (PDF, PNG, JPG). System validates magic bytes and size." },
+                { step: "02", title: "AES-256-GCM Encryption", desc: "Payload is encrypted with a unique 96-bit nonce and stored in vault with PENDING status." },
+                { step: "03", title: "Admin Review", desc: "Administrator inspects document, starts verification timer, and approves or rejects." },
+                { step: "04", title: "Verified & Downloadable", desc: "Citizen receives notification, tracking metrics update, and decrypted downloads are unlocked." }
+              ].map((step, idx) => (
+                <div key={idx} className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 text-left">
+                  <div className="text-3xl font-black text-sky-500 mb-3">{step.step}</div>
+                  <h4 className="text-base font-bold text-slate-900 mb-2">{step.title}</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">{step.desc}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // LOGIN PAGE
+    // =========================================================================
+    function LoginPage({ onLoginSuccess, onNavigate, initialRole = 'citizen' }) {
+      const [role, setRole] = useState(initialRole);
+      const [email, setEmail] = useState(initialRole === 'admin' ? 'admin@securedoc.gov' : 'citizen@example.com');
+      const [password, setPassword] = useState(initialRole === 'admin' ? 'Admin@123456' : 'Citizen@123456');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState(null);
+
+      const handleRoleChange = (newRole) => {
+        setRole(newRole);
+        setError(null);
+        if (newRole === 'admin') {
+          setEmail('admin@securedoc.gov');
+          setPassword('Admin@123456');
+        } else {
+          setEmail('citizen@example.com');
+          setPassword('Citizen@123456');
+        }
+      };
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        setError(null);
+
+        try {
+          const res = await apiRequest('/auth/login', 'POST', { email, password });
+          if (res.success) {
+            onLoginSuccess(res.data.user, res.data.token);
+          } else {
+            setError(res.message || "Login failed");
+          }
+        } catch (err) {
+          setError(err.message || "Failed to authenticate. Please check your credentials.");
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      return (
+        <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+          <div className="max-w-md w-full bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-8 sm:p-10">
+            <div className="text-center mb-8">
+              <div className="w-14 h-14 bg-sky-50 text-sky-600 rounded-2xl mx-auto flex items-center justify-center mb-3">
+                <Icon name="shield-lock" size={28} />
+              </div>
+              <h2 className="text-2xl font-extrabold text-slate-900">Sign in to SecureDoc</h2>
+              <p className="text-xs text-slate-500 mt-1">Select your role to access your dedicated portal</p>
+            </div>
+
+            {/* Role Switcher Tabs */}
+            <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mb-6">
+              <button 
+                type="button"
+                onClick={() => handleRoleChange('citizen')}
+                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${
+                  role === 'citizen' ? 'bg-white text-sky-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon name="user" size={14} />
+                <span>Citizen Portal</span>
+              </button>
+              <button 
+                type="button"
+                onClick={() => handleRoleChange('admin')}
+                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${
+                  role === 'admin' ? 'bg-white text-[#0f2b48] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon name="shield" size={14} />
+                <span>Admin Console</span>
+              </button>
+            </div>
+
+            {error && (
+              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center gap-2">
+                <Icon name="alert-circle" size={16} />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Official Email Address</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Icon name="mail" size={16} />
+                  </div>
+                  <input 
+                    type="email" 
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
+                    placeholder="name@example.com"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Icon name="lock" size={16} />
+                  </div>
+                  <input 
+                    type="password" 
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
+                    placeholder="••••••••"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <button 
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 bg-[#0f2b48] hover:bg-[#153a61] text-white font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+                >
+                  {loading ? (
+                    <span>Authenticating...</span>
+                  ) : (
+                    <>
+                      <Icon name="log-in" size={16} />
+                      <span>Sign In as {role === 'admin' ? 'Administrator' : 'Citizen'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-6 pt-6 border-t border-slate-100 text-center">
+              <p className="text-xs text-slate-500">
+                Don't have a citizen account?{' '}
+                <button onClick={() => onNavigate('register')} className="font-bold text-sky-600 hover:underline">
+                  Register here
+                </button>
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // REGISTER PAGE
+    // =========================================================================
+    function RegisterPage({ onRegisterSuccess, onNavigate }) {
+      const [name, setName] = useState('');
+      const [email, setEmail] = useState('');
+      const [phone, setPhone] = useState('');
+      const [password, setPassword] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState(null);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        setError(null);
+
+        try {
+          const res = await apiRequest('/auth/register', 'POST', {
+            name,
+            email,
+            phone,
+            password,
+            role: 'citizen'
+          });
+          if (res.success) {
+            onRegisterSuccess(res.data.user, res.data.token);
+          } else {
+            setError(res.message || "Registration failed");
+          }
+        } catch (err) {
+          setError(err.message || "Registration failed. Please check inputs.");
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      return (
+        <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
+          <div className="max-w-md w-full bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-8 sm:p-10">
+            <div className="text-center mb-8">
+              <div className="w-14 h-14 bg-sky-50 text-sky-600 rounded-2xl mx-auto flex items-center justify-center mb-3">
+                <Icon name="user-plus" size={28} />
+              </div>
+              <h2 className="text-2xl font-extrabold text-slate-900">Citizen Registration</h2>
+              <p className="text-xs text-slate-500 mt-1">Create your secure digital document vault</p>
+            </div>
+
+            {error && (
+              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center gap-2">
+                <Icon name="alert-circle" size={16} />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Full Legal Name</label>
+                <input 
+                  type="text" 
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-all"
+                  placeholder="e.g. Rahul Sharma"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Address</label>
+                <input 
+                  type="email" 
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-all"
+                  placeholder="e.g. rahul.sharma@example.com"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Mobile Phone (Optional)</label>
+                <input 
+                  type="tel" 
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-all"
+                  placeholder="+91 98765 43210"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Secure Password</label>
+                <input 
+                  type="password" 
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-all"
+                  placeholder="At least 6 characters"
+                />
+              </div>
+
+              <div className="pt-2">
+                <button 
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+                >
+                  {loading ? <span>Creating Account...</span> : <span>Complete Registration</span>}
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-6 pt-6 border-t border-slate-100 text-center">
+              <p className="text-xs text-slate-500">
+                Already registered?{' '}
+                <button onClick={() => onNavigate('login')} className="font-bold text-sky-600 hover:underline">
+                  Sign in
+                </button>
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // CITIZEN DASHBOARD (MODULE 1, 2, 3)
+    // =========================================================================
+    function CitizenDashboard({ user, showAlert }) {
+      const [metrics, setMetrics] = useState({
+        total_uploaded: 0,
+        verified_documents: 0,
+        pending_documents: 0,
+        rejected_documents: 0,
+        access_requests: 0
+      });
+      const [documents, setDocuments] = useState([]);
+      const [accessRequests, setAccessRequests] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [activeTab, setActiveTab] = useState('documents'); // 'documents', 'requests', 'security'
+
+      // Filter state
+      const [statusFilter, setStatusFilter] = useState('ALL');
+      const [categoryFilter, setCategoryFilter] = useState('ALL');
+      const [searchQuery, setSearchQuery] = useState('');
+
+      // Modals
+      const [showUploadModal, setShowUploadModal] = useState(false);
+      const [showRequestAccessModal, setShowRequestAccessModal] = useState(false);
+      const [selectedDocForRequest, setSelectedDocForRequest] = useState(null);
+
+      useEffect(() => {
+        loadDashboardData();
+      }, []);
+
+      const loadDashboardData = async () => {
+        setLoading(true);
+        try {
+          const dashRes = await apiRequest('/dashboard/citizen');
+          if (dashRes.success) {
+            setMetrics(dashRes.data.metrics);
+          }
+          const docRes = await apiRequest('/documents');
+          if (docRes.success) {
+            setDocuments(docRes.data.documents || []);
+          }
+          const reqRes = await apiRequest('/access-requests');
+          if (reqRes.success) {
+            setAccessRequests(reqRes.data.requests || []);
+          }
+        } catch (err) {
+          showAlert(err.message || "Failed to load dashboard data", "danger");
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const handleDownload = async (docId, origName) => {
+        try {
+          const token = localStorage.getItem('securedoc_token');
+          const res = await fetch(`${API_BASE}/documents/${docId}/download`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.message || "Failed to download document");
+          }
+          const blob = await res.blob();
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = origName || "decrypted_document";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showAlert(`Decrypted and downloaded '${origName}' successfully.`);
+        } catch (err) {
+          showAlert(err.message, "danger");
+        }
+      };
+
+      // Filtered documents
+      const filteredDocs = documents.filter(doc => {
+        const matchesStatus = statusFilter === 'ALL' || doc.verification_status === statusFilter;
+        const matchesCat = categoryFilter === 'ALL' || doc.document_type === categoryFilter;
+        const matchesSearch = !searchQuery || doc.document_name.toLowerCase().includes(searchQuery.toLowerCase());
+        return matchesStatus && matchesCat && matchesSearch;
+      });
+
+      return (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+          {/* Header Greeting & Actions */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">Citizen Service Vault</h1>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800 border border-sky-200">Verified Citizen</span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Manage your digital certificates, monitor administrative verification status, and request authorized document access.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button 
+                onClick={loadDashboardData}
+                className="p-2.5 text-slate-600 hover:text-sky-600 bg-white border border-slate-200 rounded-xl shadow-sm hover:shadow transition-all"
+                title="Refresh Vault Data"
+              >
+                <Icon name="refresh-cw" size={16} />
+              </button>
+              <button 
+                onClick={() => setShowUploadModal(true)}
+                className="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 transition-all hover:shadow-sky-500/20"
+              >
+                <Icon name="upload-cloud" size={16} />
+                <span>Upload New Document</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Metric Stat Cards (Dynamic from Database) */}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <StatCard title="Total Uploaded" value={metrics.total_uploaded} icon="files" color="blue" />
+            <StatCard title="Verified Documents" value={metrics.verified_documents} icon="check-circle" color="emerald" />
+            <StatCard title="Pending Review" value={metrics.pending_documents} icon="clock" color="amber" badge="Waiting" />
+            <StatCard title="Rejected Documents" value={metrics.rejected_documents} icon="x-circle" color="rose" />
+            <StatCard title="Access Requests" value={metrics.access_requests} icon="key" color="purple" />
+          </div>
+
+          {/* Navigation Tabs */}
+          <div className="flex border-b border-slate-200 text-xs font-bold gap-6">
+            <button 
+              onClick={() => setActiveTab('documents')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                activeTab === 'documents' ? 'border-sky-600 text-sky-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="file-text" size={16} />
+              <span>Uploaded Documents ({documents.length})</span>
+            </button>
+            <button 
+              onClick={() => setActiveTab('requests')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                activeTab === 'requests' ? 'border-sky-600 text-sky-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="shield-check" size={16} />
+              <span>Access Requests ({accessRequests.length})</span>
+            </button>
+            <button 
+              onClick={() => setActiveTab('security')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                activeTab === 'security' ? 'border-sky-600 text-sky-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="lock" size={16} />
+              <span>Cryptographic Security Overview</span>
+            </button>
+          </div>
+
+          {/* TAB 1: DOCUMENTS TABLE & FILTERS */}
+          {activeTab === 'documents' && (
+            <div className="space-y-4">
+              {/* Filter & Search Bar */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
+                <div className="relative w-full md:w-80">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                    <Icon name="search" size={15} />
+                  </div>
+                  <input 
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search documents by name..."
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                  {/* Status Filter */}
+                  <select 
+                    value={statusFilter} 
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-700 focus:outline-none"
+                  >
+                    <option value="ALL">All Statuses</option>
+                    <option value="VERIFIED">Verified Only</option>
+                    <option value="PENDING">Pending Review</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
+
+                  {/* Category Filter */}
+                  <select 
+                    value={categoryFilter} 
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium text-slate-700 focus:outline-none"
+                  >
+                    <option value="ALL">All Categories</option>
+                    <option value="Identity Proof">Identity Proof</option>
+                    <option value="Address Proof">Address Proof</option>
+                    <option value="Educational Certificates">Educational Certificates</option>
+                    <option value="Income Certificate">Income Certificate</option>
+                    <option value="Other Supporting Documents">Other Supporting Documents</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Documents List */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider">
+                        <th className="py-3.5 px-4">Document Details</th>
+                        <th className="py-3.5 px-4">Category</th>
+                        <th className="py-3.5 px-4">Uploaded At</th>
+                        <th className="py-3.5 px-4">Verification Status</th>
+                        <th className="py-3.5 px-4">Verification Time</th>
+                        <th className="py-3.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {loading ? (
+                        <tr>
+                          <td colSpan="6" className="py-12 text-center text-slate-400">Loading documents from secure vault...</td>
+                        </tr>
+                      ) : filteredDocs.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className="py-12 text-center">
+                            <Icon name="inbox" size={36} className="text-slate-300 mx-auto mb-2" />
+                            <p className="text-slate-500 font-medium text-xs">No documents found matching criteria.</p>
+                            <button 
+                              onClick={() => setShowUploadModal(true)}
+                              className="mt-3 text-sky-600 font-bold text-xs hover:underline"
+                            >
+                              Upload your first document
+                            </button>
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredDocs.map((doc) => (
+                          <tr key={doc.id} className="hover:bg-slate-50/60 transition-colors">
+                            <td className="py-4 px-4">
+                              <div className="flex items-center gap-3">
+                                <div className="p-2.5 rounded-xl bg-sky-50 text-sky-600">
+                                  <Icon name={doc.mime_type.includes('pdf') ? 'file-text' : 'image'} size={20} />
+                                </div>
+                                <div>
+                                  <h4 className="font-bold text-slate-900 text-sm">{doc.document_name}</h4>
+                                  <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                                    <span>{doc.original_filename}</span>
+                                    <span>•</span>
+                                    <span>{(doc.file_size / 1024).toFixed(1)} KB</span>
+                                    <span>•</span>
+                                    <span className="text-emerald-600 font-medium">AES-256-GCM</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-4 px-4 font-medium text-slate-700">
+                              <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
+                                {doc.document_type}
+                              </span>
+                            </td>
+                            <td className="py-4 px-4 text-slate-500">
+                              {new Date(doc.upload_timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}
+                              <div className="text-[10px] text-slate-400">
+                                {new Date(doc.upload_timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            </td>
+                            <td className="py-4 px-4">
+                              <StatusBadge status={doc.verification_status} />
+                              {doc.rejection_reason && (
+                                <p className="text-[11px] text-rose-600 mt-1 max-w-xs font-medium">
+                                  Reason: {doc.rejection_reason}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-4 px-4 text-slate-600">
+                              {doc.verification_duration_formatted ? (
+                                <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                                  <Icon name="clock" size={13} className="text-sky-500" />
+                                  <span>{doc.verification_duration_formatted}</span>
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 italic">In Queue</span>
+                              )}
+                            </td>
+                            <td className="py-4 px-4 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <button 
+                                  onClick={() => handleDownload(doc.id, doc.original_filename)}
+                                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition-colors flex items-center gap-1 text-xs"
+                                  title="Decrypt and Download Authorized File"
+                                >
+                                  <Icon name="download" size={13} />
+                                  <span>Download</span>
+                                </button>
+                                <button 
+                                  onClick={() => {
+                                    setSelectedDocForRequest(doc);
+                                    setShowRequestAccessModal(true);
+                                  }}
+                                  className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold rounded-lg transition-colors flex items-center gap-1 text-xs"
+                                  title="Submit Access / Controlled Sharing Request"
+                                >
+                                  <Icon name="key" size={13} />
+                                  <span>Request IAM Access</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: ACCESS REQUESTS LIST */}
+          {activeTab === 'requests' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Your Identity & Access Management (IAM) Requests</h3>
+                  <p className="text-xs text-slate-500">Track permission grants and controlled document access reviews</p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
+                      <th className="py-3 px-4">Document</th>
+                      <th className="py-3 px-4">Requested Reason</th>
+                      <th className="py-3 px-4">Submitted Date</th>
+                      <th className="py-3 px-4">IAM Status</th>
+                      <th className="py-3 px-4">Admin Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {accessRequests.length === 0 ? (
+                      <tr>
+                        <td colSpan="5" className="py-8 text-center text-slate-400">No access requests submitted yet.</td>
+                      </tr>
+                    ) : (
+                      accessRequests.map((req) => (
+                        <tr key={req.id}>
+                          <td className="py-3.5 px-4 font-bold text-slate-800">{req.document_name}</td>
+                          <td className="py-3.5 px-4 text-slate-600 max-w-sm">{req.reason}</td>
+                          <td className="py-3.5 px-4 text-slate-500">{new Date(req.request_date).toLocaleDateString()}</td>
+                          <td className="py-3.5 px-4">
+                            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                              req.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' :
+                              req.status === 'Rejected' ? 'bg-rose-100 text-rose-800' :
+                              'bg-amber-100 text-amber-800'
+                            }`}>
+                              {req.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-500 italic">{req.admin_notes || '—'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: SECURITY ARCHITECTURE OVERVIEW */}
+          {activeTab === 'security' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Cryptographic Defense & Verification Architecture</h3>
+                <p className="text-xs text-slate-500">How your documents are protected against unauthorized access and tampering</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="flex items-center gap-2 text-sky-700 font-bold text-xs mb-2">
+                    <Icon name="key" size={16} />
+                    <span>AES-256-GCM Encryption</span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Every uploaded file is encrypted at rest using Galois/Counter Mode (GCM). A unique 96-bit random initialization vector (IV) is generated per file, ensuring ciphertext uniqueness even for identical files.
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs mb-2">
+                    <Icon name="shield-check" size={16} />
+                    <span>SHA-256 Data Integrity</span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Prior to encryption, a cryptographic SHA-256 digest is generated. Upon any download or administrative review, the decrypted bytes are re-hashed to guarantee zero corruption or unauthorized alteration.
+                  </p>
+                </div>
+
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="flex items-center gap-2 text-purple-700 font-bold text-xs mb-2">
+                    <Icon name="file-check" size={16} />
+                    <span>Magic Byte Inspection</span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    The backend verifies file signatures (e.g., %PDF-, PNG magic header) rather than relying solely on user-provided extensions, completely neutralizing disguised executable payload attacks.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Upload Modal */}
+          {showUploadModal && (
+            <UploadModal 
+              onClose={() => setShowUploadModal(false)}
+              onSuccess={() => {
+                setShowUploadModal(false);
+                loadDashboardData();
+                showAlert("Document encrypted and uploaded to vault with PENDING verification status!");
+              }}
+              showAlert={showAlert}
+            />
+          )}
+
+          {/* Request Access Modal */}
+          {showRequestAccessModal && selectedDocForRequest && (
+            <RequestAccessModal 
+              document={selectedDocForRequest}
+              onClose={() => {
+                setShowRequestAccessModal(false);
+                setSelectedDocForRequest(null);
+              }}
+              onSuccess={() => {
+                setShowRequestAccessModal(false);
+                setSelectedDocForRequest(null);
+                loadDashboardData();
+                showAlert("Access request submitted for administrative review.");
+              }}
+              showAlert={showAlert}
+            />
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // ADMIN DASHBOARD (MODULE 2, 3)
+    // =========================================================================
+    function AdminDashboard({ user, showAlert }) {
+      const [metrics, setMetrics] = useState({
+        total_citizens: 0,
+        total_documents: 0,
+        verified_documents: 0,
+        pending_documents: 0,
+        rejected_documents: 0,
+        total_access_requests: 0,
+        pending_access_requests: 0,
+        avg_verification_seconds: 0
+      });
+      const [pendingQueue, setPendingQueue] = useState([]);
+      const [allDocuments, setAllDocuments] = useState([]);
+      const [citizens, setCitizens] = useState([]);
+      const [accessRequests, setAccessRequests] = useState([]);
+      const [auditLogs, setAuditLogs] = useState([]);
+      const [loading, setLoading] = useState(true);
+
+      const [adminTab, setAdminTab] = useState('queue'); // 'queue', 'all_docs', 'citizens', 'requests', 'audit'
+
+      // Verification Modal State
+      const [reviewingDoc, setReviewingDoc] = useState(null);
+      const [rejectionReasonInput, setRejectionReasonInput] = useState('');
+      const [showRejectBox, setShowRejectBox] = useState(false);
+      const [actionLoading, setActionLoading] = useState(false);
+
+      useEffect(() => {
+        loadAdminData();
+      }, []);
+
+      // Chart.js initialization
+      const chartRef = useRef(null);
+      const chartInstanceRef = useRef(null);
+
+      useEffect(() => {
+        if (chartRef.current && metrics.total_documents > 0) {
+          if (chartInstanceRef.current) {
+            chartInstanceRef.current.destroy();
+          }
+
+          const ctx = chartRef.current.getContext('2d');
+          chartInstanceRef.current = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: ['Verified', 'Pending Review', 'Rejected'],
+              datasets: [{
+                data: [metrics.verified_documents, metrics.pending_documents, metrics.rejected_documents],
+                backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+                borderWidth: 2,
+                borderColor: '#ffffff'
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { position: 'bottom' }
+              }
+            }
+          });
+        }
+      }, [metrics]);
+
+      const loadAdminData = async () => {
+        setLoading(true);
+        try {
+          const dashRes = await apiRequest('/dashboard/admin');
+          if (dashRes.success) {
+            setMetrics(dashRes.data.metrics);
+            setPendingQueue(dashRes.data.pending_queue || []);
+          }
+          const docsRes = await apiRequest('/documents');
+          if (docsRes.success) {
+            setAllDocuments(docsRes.data.documents || []);
+          }
+          const usersRes = await apiRequest('/admin/users');
+          if (usersRes.success) {
+            setCitizens(usersRes.data.users || []);
+          }
+          const reqRes = await apiRequest('/access-requests');
+          if (reqRes.success) {
+            setAccessRequests(reqRes.data.requests || []);
+          }
+          const auditRes = await apiRequest('/admin/audit-logs?limit=30');
+          if (auditRes.success) {
+            setAuditLogs(auditRes.data.logs || []);
+          }
+        } catch (err) {
+          showAlert(err.message || "Failed to load administrator console data", "danger");
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const handleStartReview = async (doc) => {
+        setReviewingDoc(doc);
+        setShowRejectBox(false);
+        setRejectionReasonInput('');
+        try {
+          await apiRequest(`/admin/documents/${doc.id}/start-review`, 'PUT');
+        } catch (e) {}
+      };
+
+      const handleVerifyDocument = async () => {
+        if (!reviewingDoc) return;
+        setActionLoading(true);
+        try {
+          const res = await apiRequest(`/admin/documents/${reviewingDoc.id}/verify`, 'PUT');
+          if (res.success) {
+            showAlert(`Document '${reviewingDoc.document_name}' verified successfully! Verification time calculated and recorded.`);
+            setReviewingDoc(null);
+            loadAdminData();
+          }
+        } catch (err) {
+          showAlert(err.message, "danger");
+        } finally {
+          setActionLoading(false);
+        }
+      };
+
+      const handleRejectDocument = async () => {
+        if (!reviewingDoc) return;
+        if (!rejectionReasonInput.trim()) {
+          showAlert("Please provide a reason for document rejection.", "danger");
+          return;
+        }
+        setActionLoading(true);
+        try {
+          const res = await apiRequest(`/admin/documents/${reviewingDoc.id}/reject`, 'PUT', {
+            reason: rejectionReasonInput.trim()
+          });
+          if (res.success) {
+            showAlert(`Document '${reviewingDoc.document_name}' rejected with specified reason. Citizen notified.`);
+            setReviewingDoc(null);
+            loadAdminData();
+          }
+        } catch (err) {
+          showAlert(err.message, "danger");
+        } finally {
+          setActionLoading(false);
+        }
+      };
+
+      const handleReviewAccessRequest = async (requestId, status) => {
+        try {
+          const res = await apiRequest(`/admin/access-requests/${requestId}`, 'PUT', { status });
+          if (res.success) {
+            showAlert(`Access request marked as ${status}.`);
+            loadAdminData();
+          }
+        } catch (err) {
+          showAlert(err.message, "danger");
+        }
+      };
+
+      const handleToggleUserStatus = async (userId) => {
+        try {
+          const res = await apiRequest(`/admin/users/${userId}/toggle-status`, 'PUT');
+          if (res.success) {
+            showAlert("Citizen account status toggled.");
+            loadAdminData();
+          }
+        } catch (err) {
+          showAlert(err.message, "danger");
+        }
+      };
+
+      return (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0f2b48]">Administrator Governance Console</h1>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200">System Admin</span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Oversee citizen digital submissions, verify authenticity, review IAM requests, and audit system activities.
+              </p>
+            </div>
+            <button 
+              onClick={loadAdminData}
+              className="px-4 py-2 bg-white text-slate-700 hover:text-sky-600 border border-slate-200 rounded-xl shadow-sm text-xs font-semibold flex items-center gap-2 self-start sm:self-auto"
+            >
+              <Icon name="refresh-cw" size={15} />
+              <span>Refresh Metrics</span>
+            </button>
+          </div>
+
+          {/* Dynamic Admin Metrics Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
+            <StatCard title="Registered Citizens" value={metrics.total_citizens} icon="users" color="blue" />
+            <StatCard title="Total Documents" value={metrics.total_documents} icon="files" color="slate" />
+            <StatCard title="Pending Review" value={metrics.pending_documents} icon="clock" color="amber" badge="Needs Action" />
+            <StatCard title="Verified Documents" value={metrics.verified_documents} icon="check-circle" color="emerald" />
+            <StatCard title="Rejected Documents" value={metrics.rejected_documents} icon="x-circle" color="rose" />
+            <StatCard title="Avg Verify Time" value={`${metrics.avg_verification_seconds}s`} icon="timer" color="purple" />
+          </div>
+
+          {/* Quick Visual Chart and Performance Summary */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm lg:col-span-1">
+              <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500 mb-3">Verification Breakdown</h3>
+              <div className="h-48 relative">
+                <canvas ref={chartRef}></canvas>
+              </div>
+            </div>
+
+            <div className="bg-gradient-to-br from-[#0f2b48] to-[#153a61] text-white rounded-2xl p-6 shadow-xl lg:col-span-2 flex flex-col justify-between">
+              <div>
+                <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                  Compliance & Governance Notice
+                </span>
+                <h3 className="text-xl font-extrabold mt-3">Platform Verification Standard Operating Procedure</h3>
+                <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+                  As part of this academic platform implementation, all administrator actions are cryptographically logged in the 
+                  <code className="text-sky-300 bg-sky-950/60 px-1 py-0.5 rounded mx-1">audit_logs</code> table. 
+                  Verification duration is calculated from document submission to administrator sign-off.
+                </p>
+              </div>
+              <div className="mt-6 flex flex-wrap items-center gap-4 text-xs">
+                <div className="flex items-center gap-2">
+                  <Icon name="clock" size={16} className="text-amber-400" />
+                  <span>Pending Queue: <strong>{metrics.pending_documents} items</strong></span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Icon name="key" size={16} className="text-purple-400" />
+                  <span>Pending IAM Access: <strong>{metrics.pending_access_requests} requests</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Admin Navigation Tabs */}
+          <div className="flex border-b border-slate-200 text-xs font-bold gap-6">
+            <button 
+              onClick={() => setAdminTab('queue')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                adminTab === 'queue' ? 'border-[#0f2b48] text-[#0f2b48]' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="alert-circle" size={16} />
+              <span>Pending Review Queue ({pendingQueue.length})</span>
+            </button>
+            <button 
+              onClick={() => setAdminTab('all_docs')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                adminTab === 'all_docs' ? 'border-[#0f2b48] text-[#0f2b48]' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="files" size={16} />
+              <span>All Documents ({allDocuments.length})</span>
+            </button>
+            <button 
+              onClick={() => setAdminTab('citizens')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                adminTab === 'citizens' ? 'border-[#0f2b48] text-[#0f2b48]' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="users" size={16} />
+              <span>Citizen Management ({citizens.length})</span>
+            </button>
+            <button 
+              onClick={() => setAdminTab('requests')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                adminTab === 'requests' ? 'border-[#0f2b48] text-[#0f2b48]' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="key" size={16} />
+              <span>Access Requests ({accessRequests.length})</span>
+            </button>
+            <button 
+              onClick={() => setAdminTab('audit')}
+              className={`pb-3 flex items-center gap-2 transition-colors border-b-2 ${
+                adminTab === 'audit' ? 'border-[#0f2b48] text-[#0f2b48]' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Icon name="activity" size={16} />
+              <span>Security Audit Logs</span>
+            </button>
+          </div>
+
+          {/* TAB 1: PENDING VERIFICATION QUEUE */}
+          {adminTab === 'queue' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Pending Verification Queue</h3>
+                  <p className="text-xs text-slate-500">Documents submitted by citizens requiring administrative review</p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
+                      <th className="py-3 px-4">Citizen / Applicant</th>
+                      <th className="py-3 px-4">Document Name & Category</th>
+                      <th className="py-3 px-4">Upload Time</th>
+                      <th className="py-3 px-4">Encryption & Hash</th>
+                      <th className="py-3 px-4 text-right">Verification Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pendingQueue.length === 0 ? (
+                      <tr>
+                        <td colSpan="5" className="py-12 text-center text-slate-400">
+                          <Icon name="check-circle-2" size={36} className="text-emerald-500 mx-auto mb-2" />
+                          <p className="font-medium text-slate-600">All submissions verified! No documents currently pending review.</p>
+                        </td>
+                      </tr>
+                    ) : (
+                      pendingQueue.map((doc) => (
+                        <tr key={doc.id} className="hover:bg-amber-50/40 transition-colors">
+                          <td className="py-3.5 px-4">
+                            <div className="font-bold text-slate-900">{doc.owner_name}</div>
+                            <div className="text-[11px] text-slate-400">{doc.owner_email}</div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-semibold text-slate-800">{doc.document_name}</div>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-sky-50 text-sky-700 font-medium">
+                              {doc.document_type}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-slate-500">
+                            {new Date(doc.upload_timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="text-[11px] font-mono text-slate-600">{doc.encryption_algorithm}</div>
+                            <div className="text-[10px] text-slate-400 font-mono truncate w-32" title={doc.file_hash_sha256}>
+                              {doc.file_hash_sha256.substring(0, 16)}...
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-right">
+                            <button 
+                              onClick={() => handleStartReview(doc)}
+                              className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-sm text-xs transition-all flex items-center gap-1.5 ml-auto"
+                            >
+                              <Icon name="eye" size={14} />
+                              <span>Review & Verify</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: ALL DOCUMENTS */}
+          {adminTab === 'all_docs' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
+                      <th className="py-3 px-4">Document</th>
+                      <th className="py-3 px-4">Citizen</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Duration</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {allDocuments.map((doc) => (
+                      <tr key={doc.id}>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900">{doc.document_name}</div>
+                          <div className="text-[10px] text-slate-400">{doc.original_filename}</div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">{doc.owner_name}</td>
+                        <td className="py-3 px-4">{doc.document_type}</td>
+                        <td className="py-3 px-4"><StatusBadge status={doc.verification_status} /></td>
+                        <td className="py-3 px-4 text-slate-600">{doc.verification_duration_formatted || '—'}</td>
+                        <td className="py-3 px-4 text-right">
+                          <button 
+                            onClick={() => handleStartReview(doc)}
+                            className="text-sky-600 font-bold hover:underline"
+                          >
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: CITIZEN MANAGEMENT */}
+          {adminTab === 'citizens' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
+                      <th className="py-3 px-4">Citizen Name</th>
+                      <th className="py-3 px-4">Email</th>
+                      <th className="py-3 px-4">Phone</th>
+                      <th className="py-3 px-4">Total Documents</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {citizens.map((c) => (
+                      <tr key={c.id}>
+                        <td className="py-3 px-4 font-bold text-slate-900">{c.name}</td>
+                        <td className="py-3 px-4 text-slate-600">{c.email}</td>
+                        <td className="py-3 px-4 text-slate-500">{c.phone || '—'}</td>
+                        <td className="py-3 px-4">
+                          <span className="font-semibold text-slate-800">{c.total_documents}</span> docs
+                          <span className="text-[10px] text-emerald-600 ml-1">({c.verified_documents} verified)</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${c.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                            {c.is_active ? 'Active' : 'Disabled'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button 
+                            onClick={() => handleToggleUserStatus(c.id)}
+                            className={`px-3 py-1 rounded font-semibold text-xs ${c.is_active ? 'text-rose-600 hover:bg-rose-50' : 'text-emerald-600 hover:bg-emerald-50'}`}
+                          >
+                            {c.is_active ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: ACCESS REQUESTS MANAGEMENT */}
+          {adminTab === 'requests' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
+                      <th className="py-3 px-4">Citizen</th>
+                      <th className="py-3 px-4">Document</th>
+                      <th className="py-3 px-4">Reason / Justification</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Administrative Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {accessRequests.length === 0 ? (
+                      <tr><td colSpan="5" className="py-8 text-center text-slate-400">No access requests in system.</td></tr>
+                    ) : (
+                      accessRequests.map((req) => (
+                        <tr key={req.id}>
+                          <td className="py-3.5 px-4 font-bold text-slate-800">{req.user_name}</td>
+                          <td className="py-3.5 px-4 text-slate-700">{req.document_name}</td>
+                          <td className="py-3.5 px-4 text-slate-600 max-w-sm">{req.reason}</td>
+                          <td className="py-3.5 px-4">
+                            <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold ${
+                              req.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' :
+                              req.status === 'Rejected' ? 'bg-rose-100 text-rose-800' :
+                              'bg-amber-100 text-amber-800'
+                            }`}>{req.status}</span>
+                          </td>
+                          <td className="py-3.5 px-4 text-right">
+                            {req.status === 'Pending' ? (
+                              <div className="flex items-center justify-end gap-2">
+                                <button 
+                                  onClick={() => handleReviewAccessRequest(req.id, 'Approved')}
+                                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-bold text-xs"
+                                >
+                                  Approve
+                                </button>
+                                <button 
+                                  onClick={() => handleReviewAccessRequest(req.id, 'Rejected')}
+                                  className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded font-bold text-xs"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic">Reviewed by {req.reviewer_name || 'Admin'}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: AUDIT LOGS */}
+          {adminTab === 'audit' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100">
+                <h3 className="font-bold text-slate-900 text-sm">Security & Governance Audit Trail</h3>
+                <p className="text-xs text-slate-500">Immutable ledger of platform authentication, uploads, verifications, and downloads</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase">
+                      <th className="py-3 px-4">Timestamp</th>
+                      <th className="py-3 px-4">User</th>
+                      <th className="py-3 px-4">Action</th>
+                      <th className="py-3 px-4">Resource</th>
+                      <th className="py-3 px-4">IP Address</th>
+                      <th className="py-3 px-4">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-[11px]">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
+                          {new Date(log.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' })}
+                        </td>
+                        <td className="py-2.5 px-4 font-bold text-slate-800">{log.user_name}</td>
+                        <td className="py-2.5 px-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            log.action.includes('VERIF') ? 'bg-emerald-100 text-emerald-800' :
+                            log.action.includes('REJECT') ? 'bg-rose-100 text-rose-800' :
+                            log.action.includes('LOGIN') ? 'bg-sky-100 text-sky-800' :
+                            'bg-slate-100 text-slate-700'
+                          }`}>
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600">{log.resource_type}</td>
+                        <td className="py-2.5 px-4 text-slate-500">{log.ip_address}</td>
+                        <td className="py-2.5 px-4 text-slate-600 max-w-xs truncate" title={log.details}>
+                          {log.details}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* DOCUMENT REVIEW MODAL (MODULE 2) */}
+          {reviewingDoc && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-200">
+                <div className="p-6 bg-slate-900 text-white flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-sky-500/20 text-sky-400 rounded-xl">
+                      <Icon name="shield-check" size={24} />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-white">Administrator Document Review</h3>
+                      <p className="text-xs text-slate-400">Verifying authenticity against citizen submission</p>
+                    </div>
+                  </div>
+                  <button onClick={() => setReviewingDoc(null)} className="text-slate-400 hover:text-white text-lg">✕</button>
+                </div>
+
+                <div className="p-6 space-y-5 text-xs">
+                  {/* Metadata Grid */}
+                  <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <span className="text-slate-400 text-[10px] uppercase font-bold block">Document Title</span>
+                      <span className="font-bold text-slate-900 text-sm">{reviewingDoc.document_name}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] uppercase font-bold block">Category</span>
+                      <span className="font-bold text-sky-700">{reviewingDoc.document_type}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] uppercase font-bold block">Citizen Applicant</span>
+                      <span className="font-semibold text-slate-800">{reviewingDoc.owner_name} ({reviewingDoc.owner_email})</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] uppercase font-bold block">Submission Time</span>
+                      <span className="text-slate-700">{new Date(reviewingDoc.upload_timestamp).toLocaleString()}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] uppercase font-bold block">Cipher & Storage</span>
+                      <span className="font-mono text-slate-700">{reviewingDoc.encryption_algorithm}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 text-[10px] uppercase font-bold block">SHA-256 Digest</span>
+                      <span className="font-mono text-[10px] text-slate-600 truncate block" title={reviewingDoc.file_hash_sha256}>
+                        {reviewingDoc.file_hash_sha256}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Document Inspection & Decryption trigger */}
+                  <div className="p-4 bg-sky-50/70 border border-sky-200 rounded-2xl flex items-center justify-between">
+                    <div>
+                      <h4 className="font-bold text-sky-950 text-xs">Inspect Decrypted Content</h4>
+                      <p className="text-[11px] text-sky-700">Retrieve file bytes on-the-fly with authenticated AES-GCM decryption.</p>
+                    </div>
+                    <button 
+                      onClick={async () => {
+                        const token = localStorage.getItem('securedoc_token');
+                        const res = await fetch(`${API_BASE}/documents/${reviewingDoc.id}/download`, {
+                          headers: { 'Authorization': `Bearer ${token}` }
+                        });
+                        const blob = await res.blob();
+                        const url = window.URL.createObjectURL(blob);
+                        window.open(url, '_blank');
+                      }}
+                      className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-sm text-xs flex items-center gap-1.5"
+                    >
+                      <Icon name="external-link" size={14} />
+                      <span>Open Decrypted File</span>
+                    </button>
+                  </div>
+
+                  {/* Rejection input box */}
+                  {showRejectBox && (
+                    <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl space-y-2 animate-in fade-in">
+                      <label className="block text-xs font-bold text-rose-800">
+                        Mandatory Rejection Justification
+                      </label>
+                      <textarea 
+                        rows="3"
+                        value={rejectionReasonInput}
+                        onChange={(e) => setRejectionReasonInput(e.target.value)}
+                        placeholder="State why document was rejected (e.g. illegible seal, expired credential, mismatched name)..."
+                        className="w-full p-2.5 text-xs rounded-xl border border-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+                  )}
+
+                  {/* Action Buttons */}
+                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                    <button 
+                      type="button"
+                      onClick={() => setReviewingDoc(null)}
+                      className="px-4 py-2.5 text-slate-600 hover:bg-slate-100 rounded-xl font-semibold text-xs"
+                    >
+                      Close Window
+                    </button>
+
+                    <div className="flex items-center gap-3">
+                      {!showRejectBox ? (
+                        <>
+                          <button 
+                            type="button"
+                            onClick={() => setShowRejectBox(true)}
+                            className="px-5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs transition-colors"
+                          >
+                            Reject Document...
+                          </button>
+                          <button 
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={handleVerifyDocument}
+                            className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-600/20 text-xs transition-all flex items-center gap-2"
+                          >
+                            <Icon name="check" size={16} />
+                            <span>{actionLoading ? 'Processing...' : 'Mark as VERIFIED'}</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button 
+                            type="button"
+                            onClick={() => setShowRejectBox(false)}
+                            className="px-4 py-2 text-slate-500 hover:text-slate-800 text-xs"
+                          >
+                            Cancel Rejection
+                          </button>
+                          <button 
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={handleRejectDocument}
+                            className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl shadow-lg shadow-rose-600/20 text-xs transition-all"
+                          >
+                            {actionLoading ? 'Saving...' : 'Confirm Rejection'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // UPLOAD MODAL COMPONENT (MODULE 1)
+    // =========================================================================
+    function UploadModal({ onClose, onSuccess, showAlert }) {
+      const [documentName, setDocumentName] = useState('');
+      const [documentType, setDocumentType] = useState('Identity Proof');
+      const [file, setFile] = useState(null);
+      const [uploading, setUploading] = useState(false);
+      const [progress, setProgress] = useState(0);
+      const [error, setError] = useState(null);
+
+      const handleFileSelect = (e) => {
+        const selected = e.target.files[0];
+        if (!selected) return;
+        
+        const ext = selected.name.split('.').pop().toLowerCase();
+        if (!['pdf', 'png', 'jpg', 'jpeg'].includes(ext)) {
+          setError("Invalid file format. Only PDF, PNG, JPG, and JPEG files are allowed.");
+          return;
+        }
+        if (selected.size > 15 * 1024 * 1024) {
+          setError("File exceeds 15 MB limit.");
+          return;
+        }
+
+        setError(null);
+        setFile(selected);
+        if (!documentName) {
+          // Pre-populate name with friendly formatted filename
+          const cleanName = selected.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
+          setDocumentName(cleanName.charAt(0).toUpperCase() + cleanName.slice(1));
+        }
+      };
+
+      const handleUpload = async (e) => {
+        e.preventDefault();
+        if (!file) {
+          setError("Please select a valid document file.");
+          return;
+        }
+        if (!documentName.trim()) {
+          setError("Please provide a descriptive document name.");
+          return;
+        }
+
+        setUploading(true);
+        setError(null);
+        setProgress(20);
+
+        try {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('document_name', documentName.trim());
+          formData.append('document_type', documentType);
+
+          setProgress(50);
+          const res = await apiRequest('/documents/upload', 'POST', formData, true);
+          setProgress(100);
+
+          if (res.success) {
+            onSuccess();
+          } else {
+            setError(res.message || "Upload failed");
+            setUploading(false);
+          }
+        } catch (err) {
+          setError(err.message || "Failed to upload and encrypt file.");
+          setUploading(false);
+        }
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="p-6 bg-[#0f2b48] text-white flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-sky-500/20 text-sky-400 rounded-xl">
+                  <Icon name="upload-cloud" size={24} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Upload Digital Document</h3>
+                  <p className="text-xs text-slate-300">Secured with client-bound AES-256-GCM encryption</p>
+                </div>
+              </div>
+              <button onClick={onClose} className="text-slate-400 hover:text-white text-lg">✕</button>
+            </div>
+
+            <form onSubmit={handleUpload} className="p-6 space-y-4 text-xs">
+              {error && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center gap-2">
+                  <Icon name="alert-circle" size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* Document Category */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Document Category</label>
+                <select 
+                  value={documentType}
+                  onChange={(e) => setDocumentType(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-sky-500"
+                >
+                  <option value="Identity Proof">Identity Proof (Aadhaar, Passport, National ID)</option>
+                  <option value="Address Proof">Address Proof (Utility Bill, Rental Agreement)</option>
+                  <option value="Educational Certificates">Educational Certificates (Degree, Marksheet)</option>
+                  <option value="Income Certificate">Income Certificate (Tax Return, Salary Slip)</option>
+                  <option value="Other Supporting Documents">Other Supporting Documents</option>
+                </select>
+              </div>
+
+              {/* Document Name */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Document Display Name / Title</label>
+                <input 
+                  type="text"
+                  required
+                  value={documentName}
+                  onChange={(e) => setDocumentName(e.target.value)}
+                  placeholder="e.g. Bachelor of Technology Degree Certificate"
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500"
+                />
+              </div>
+
+              {/* File Dropzone */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">File Payload (PDF, PNG, JPG, JPEG)</label>
+                <div className="border-2 border-dashed border-slate-300 hover:border-sky-500 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50 relative">
+                  <input 
+                    type="file"
+                    required
+                    accept=".pdf,.png,.jpg,.jpeg"
+                    onChange={handleFileSelect}
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                  />
+                  <div className="flex flex-col items-center">
+                    <Icon name={file ? 'file-check' : 'upload-cloud'} size={32} className={file ? 'text-emerald-500' : 'text-slate-400'} />
+                    {file ? (
+                      <div className="mt-2">
+                        <span className="font-bold text-slate-800 text-xs block">{file.name}</span>
+                        <span className="text-[10px] text-slate-500">{(file.size / 1024).toFixed(1)} KB</span>
+                      </div>
+                    ) : (
+                      <div className="mt-2 text-xs">
+                        <span className="text-sky-600 font-bold">Click to browse file</span> or drag & drop here
+                        <p className="text-[10px] text-slate-400 mt-1">Supported: PDF, JPG, JPEG, PNG (Max: 15 MB)</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Progress Indicator */}
+              {uploading && (
+                <div className="space-y-1 pt-2">
+                  <div className="flex justify-between text-[11px] font-semibold text-slate-600">
+                    <span>Encrypting with AES-256-GCM & Uploading...</span>
+                    <span>{progress}%</span>
+                  </div>
+                  <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                    <div 
+                      className="bg-sky-500 h-2 rounded-full transition-all duration-300"
+                      style={{ width: `${progress}%` }}
+                    ></div>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+                <button 
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-semibold"
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit"
+                  disabled={uploading}
+                  className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-bold rounded-xl shadow-md text-xs flex items-center gap-2 disabled:opacity-50"
+                >
+                  <Icon name="lock" size={14} />
+                  <span>{uploading ? 'Securing...' : 'Encrypt & Upload to Vault'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // REQUEST ACCESS MODAL COMPONENT (IAM)
+    // =========================================================================
+    function RequestAccessModal({ document, onClose, onSuccess, showAlert }) {
+      const [reason, setReason] = useState('');
+      const [submitting, setSubmitting] = useState(false);
+      const [error, setError] = useState(null);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (!reason.trim() || reason.trim().length < 5) {
+          setError("Please provide a descriptive reason (at least 5 characters).");
+          return;
+        }
+
+        setSubmitting(true);
+        setError(null);
+        try {
+          const res = await apiRequest('/access-requests', 'POST', {
+            document_id: document.id,
+            reason: reason.trim()
+          });
+          if (res.success) {
+            onSuccess();
+          } else {
+            setError(res.message || "Failed to submit request.");
+          }
+        } catch (err) {
+          setError(err.message || "Submission failed.");
+        } finally {
+          setSubmitting(false);
+        }
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="p-6 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-purple-500/20 text-purple-400 rounded-xl">
+                  <Icon name="key" size={24} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">IAM Document Access Request</h3>
+                  <p className="text-xs text-slate-300">Identity and Access Management controlled sharing</p>
+                </div>
+              </div>
+              <button onClick={onClose} className="text-slate-400 hover:text-white text-lg">✕</button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+              {error && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center gap-2">
+                  <Icon name="alert-circle" size={16} />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Target Document</span>
+                <span className="font-bold text-slate-900 text-sm">{document.document_name}</span>
+                <span className="text-slate-500 text-[11px] block mt-0.5">{document.document_type}</span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Reason for Requesting Access / Controlled Sharing
+                </label>
+                <textarea 
+                  rows="3"
+                  required
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Specify official justification (e.g. required for university admissions or housing scheme verification)..."
+                  className="w-full p-3 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+                <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 font-semibold">
+                  Cancel
+                </button>
+                <button 
+                  type="submit"
+                  disabled={submitting}
+                  className="px-6 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded-xl shadow-md text-xs flex items-center gap-2"
+                >
+                  <Icon name="send" size={14} />
+                  <span>{submitting ? 'Submitting...' : 'Submit Request'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // REUSABLE STAT CARD COMPONENT
+    // =========================================================================
+    function StatCard({ title, value, icon, color = 'blue', badge = null }) {
+      const colorMap = {
+        blue: { bg: 'bg-sky-50', text: 'text-sky-600', border: 'hover:border-sky-300' },
+        emerald: { bg: 'bg-emerald-50', text: 'text-emerald-600', border: 'hover:border-emerald-300' },
+        amber: { bg: 'bg-amber-50', text: 'text-amber-600', border: 'hover:border-amber-300' },
+        rose: { bg: 'bg-rose-50', text: 'text-rose-600', border: 'hover:border-rose-300' },
+        purple: { bg: 'bg-purple-50', text: 'text-purple-600', border: 'hover:border-purple-300' },
+        slate: { bg: 'bg-slate-100', text: 'text-slate-700', border: 'hover:border-slate-400' }
+      };
+
+      const c = colorMap[color] || colorMap.blue;
+
+      return (
+        <div className={`bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm ${c.border} transition-all flex flex-col justify-between`}>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{title}</span>
+            <div className={`p-2 rounded-xl ${c.bg} ${c.text}`}>
+              <Icon name={icon} size={18} />
+            </div>
+          </div>
+          <div className="mt-3 flex items-baseline justify-between">
+            <span className="text-2xl font-black text-slate-900">{value}</span>
+            {badge && (
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.bg} ${c.text}`}>
+                {badge}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // REUSABLE STATUS BADGE
+    // =========================================================================
+    function StatusBadge({ status }) {
+      if (status === 'VERIFIED') {
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            VERIFIED
+          </span>
+        );
+      }
+      if (status === 'REJECTED') {
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+            REJECTED
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200 badge-pulse">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          PENDING REVIEW
+        </span>
+      );
+    }
+
+    // Mount React App
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
