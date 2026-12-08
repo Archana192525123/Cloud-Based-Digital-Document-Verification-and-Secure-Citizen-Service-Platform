@@ -18,7 +18,8 @@ if __name__ == '__main__':
         print(f"[WARN] Auto-seed note: {e}")
 
     port = int(os.getenv('PORT', '5000'))
-    host = os.getenv('HOST', '127.0.0.1')
+    default_host = '0.0.0.0' if os.getenv('RENDER') else '127.0.0.1'
+    host = os.getenv('HOST', default_host)
     debug = os.getenv('FLASK_DEBUG', 'False').lower() in ('true', '1')
 
     print("\n" + "=" * 70)
