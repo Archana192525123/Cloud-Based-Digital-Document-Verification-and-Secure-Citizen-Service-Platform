@@ -1,0 +1,25 @@
+# Environment secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.*.local
+
+# Python / Flask artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+venv/
+.venv/
+
+# Local SQLite fallback & encrypted demo uploads
+backend/securedoc.db
+backend/uploads/*.enc
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+.vercel/
+
+# OS files
+.DS_Store
+Thumbs.db
